@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Skyhearth — Tri-Frontier Survival Builder</title>
+    <!-- YouTube Playables SDK (gracefully bypassed when running standalone) -->
+    <script src="https://www.youtube.com/game_api/v1" async></script>
+    <style>
+      :root {
+        --bg-glass: rgba(18, 22, 32, 0.72);
+        --border-glass: rgba(255, 255, 255, 0.16);
+        --text-main: #f8fafc;
+        --text-dim: #cbd5e1;
+        --accent-gold: #fbbf24;
+        --accent-teal: #2dd4bf;
+        --accent-danger: #f43f5e;
+        --accent-forest: #4ade80;
+      }
+
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0f172a;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+          Helvetica, Arial, sans-serif;
+        color: var(--text-main);
+        touch-action: none;
+      }
+
+      #game-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: max(12px, env(safe-area-inset-top)) 14px
+          max(16px, env(safe-area-inset-bottom)) 14px;
+        z-index: 10;
+      }
+
+      .hud-top {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .top-row {
+        width: 100%;
+        max-width: 720px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .resource-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .pill {
+        background: var(--bg-glass);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        border: 1px solid var(--border-glass);
+        border-radius: 999px;
+        padding: 5px 11px;
+        font-size: 13px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        transition: transform 0.12s ease;
+      }
+
+      .pill.bump {
+        transform: scale(1.14);
+      }
+
+      .pill .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+
+      .controls-mini {
+        display: flex;
+        gap: 6px;
+        pointer-events: auto;
+      }
+
+      .icon-btn {
+        background: var(--bg-glass);
+        border: 1px solid var(--border-glass);
+        color: var(--text-main);
+        border-radius: 999px;
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        font-size: 15px;
+        backdrop-filter: blur(8px);
+      }
+
+      .icon-btn:active {
+        transform: scale(0.92);
+      }
+
+      .objective-pill {
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        color: #fef3c7;
+        border-radius: 14px;
+        padding: 6px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: center;
+        max-width: 92vw;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+      }
+
+      .status-strip {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .biome-badge {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--bg-glass);
+        border: 1px solid var(--border-glass);
+      }
+
+      .meter-wrap {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        background: rgba(15, 23, 42, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .meter-wrap.visible {
+        display: inline-flex;
+      }
+
+      .meter-track {
+        width: 92px;
+        height: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+
+      .meter-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        transition: width 0.08s linear;
+      }
+
+      .hud-bottom {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .tool-bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .hint-text {
+        font-size: 12px;
+        color: var(--text-dim);
+        background: rgba(15, 23, 42, 0.65);
+        padding: 4px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      #popups-layer {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+        z-index: 15;
+      }
+
+      .float-popup {
+        position: absolute;
+        font-size: 14px;
+        font-weight: 800;
+        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+        white-space: nowrap;
+        transform: translate(-50%, -50%);
+        animation: floatUp 1.05s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+      }
+
+      @keyframes floatUp {
+        0% {
+          opacity: 0;
+          transform: translate(-50%, -20%) scale(0.8);
+        }
+        18% {
+          opacity: 1;
+          transform: translate(-50%, -60%) scale(1.06);
+        }
+        100% {
+          opacity: 0;
+          transform: translate(-50%, -175%) scale(0.95);
+        }
+      }
+
+      #joystick-base {
+        position: fixed;
+        width: 108px;
+        height: 108px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        background: rgba(15, 23, 42, 0.28);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        display: none;
+        z-index: 20;
+      }
+
+      #joystick-knob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.85);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+        transform: translate(-50%, -50%);
+      }
+
+      #victory-overlay {
+        position: fixed;
+        inset: 0;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(
+          circle at center,
+          rgba(15, 23, 42, 0.45),
+          rgba(15, 23, 42, 0.86)
+        );
+        z-index: 30;
+        pointer-events: auto;
+        text-align: center;
+        padding: 24px;
+      }
+
+      #victory-overlay.show {
+        display: flex;
+      }
+
+      .victory-card {
+        background: rgba(15, 23, 42, 0.9);
+        border: 2px solid var(--accent-gold);
+        border-radius: 22px;
+        padding: 28px 24px;
+        max-width: 380px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      }
+
+      .victory-card h1 {
+        margin: 0 0 10px 0;
+        font-size: 28px;
+        color: var(--accent-gold);
+      }
+
+      .victory-card p {
+        margin: 0 0 20px 0;
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--text-dim);
+      }
+
+      .primary-btn {
+        background: linear-gradient(135deg, #fbbf24, #f59e0b);
+        color: #111827;
+        border: none;
+        border-radius: 12px;
+        padding: 12px 22px;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+        box-shadow: 0 6px 18px rgba(245, 158, 11, 0.4);
+      }
+
+      .primary-btn:active {
+        transform: scale(0.96);
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <div id="hud">
+      <div class="hud-top">
+        <div class="top-row">
+          <div class="resource-bar">
+            <div class="pill" id="pill-wood">
+              <span class="dot" style="background: #a16207"></span>
+              <span id="val-wood">0</span>
+            </div>
+            <div class="pill" id="pill-stone">
+              <span class="dot" style="background: #94a3b8"></span>
+              <span id="val-stone">0</span>
+            </div>
+            <div class="pill" id="pill-iron">
+              <span class="dot" style="background: #f59e0b"></span>
+              <span id="val-iron">0</span>
+            </div>
+            <div class="pill" id="pill-resin">
+              <span class="dot" style="background: #2dd4bf"></span>
+              <span id="val-resin">0</span>
+            </div>
+            <div class="pill" id="pill-relics">
+              <span class="dot" style="background: #c084fc"></span>
+              <span id="val-relics">0/3</span>
+            </div>
+          </div>
+
+          <div class="controls-mini">
+            <button class="icon-btn" id="btn-mute" title="Toggle Audio">🔊</button>
+            <button class="icon-btn" id="btn-reset" title="Reset Save">↺</button>
+          </div>
+        </div>
+
+        <div class="objective-pill" id="objective-text">
+          Chop Forest trees & mine Stone to build your Cabin
+        </div>
+
+        <div class="status-strip">
+          <div class="biome-badge" id="biome-badge">Central Sanctuary</div>
+          <div class="meter-wrap" id="vib-meter">
+            <span id="vib-label">SAND VIBRATION</span>
+            <div class="meter-track">
+              <div
+                class="meter-fill"
+                id="vib-fill"
+                style="background: linear-gradient(90deg, #fbbf24, #f43f5e)"
+              ></div>
+            </div>
+          </div>
+          <div class="meter-wrap" id="tide-meter">
+            <span id="tide-label">LOW TIDE</span>
+            <div class="meter-track">
+              <div
+                class="meter-fill"
+                id="tide-fill"
+                style="background: linear-gradient(90deg, #2dd4bf, #0284c7)"
+              ></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="tool-bar">
+          <div class="pill" id="pill-tool">🪓 Stone Axe</div>
+          <div class="pill" id="pill-house">🏠 Home Lv.0/5</div>
+        </div>
+        <div class="hint-text" id="hint-text">
+          Drag anywhere or use WASD · Walk near trees, rocks, sand mounds & pads
+        </div>
+      </div>
+    </div>
+
+    <div id="popups-layer"></div>
+
+    <div id="joystick-base">
+      <div id="joystick-knob"></div>
+    </div>
+
+    <div id="victory-overlay">
+      <div class="victory-card">
+        <h1>SKYHEARTH LAUNCHED!</h1>
+        <p>
+          You conquered the Deep Forest, Great Desert, and Sunken Sea—and lifted
+          your custom-built home straight into the clouds.
+        </p>
+        <button class="primary-btn" id="btn-play-again">Play Again</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
