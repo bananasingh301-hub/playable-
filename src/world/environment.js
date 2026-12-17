@@ -4,121 +4,144 @@ import {
   ROUTE_BLUEPRINTS,
   SANCTUARY_RADIUS,
   WORLD_RADIUS,
+  getBiomeAt,
 } from './config.js';
+import { TerrainSystem, getTerrainHeight } from './terrain.js';
+import { createWoodTexture } from './textures.js';
 import { formatCost, makeTextSprite } from './house.js';
 
 export class WorldEnvironment {
   constructor(scene, particles) {
     this.scene = scene;
     this.particles = particles;
+    this.woodTex = createWoodTexture();
+
+    this.terrain = new TerrainSystem(scene);
 
     this.nodes = [];
     this.blueprints = [];
     this.relics = [];
     this.rockOutcrops = [];
     this.forestFogClouds = [];
+    this.clouds = [];
 
-    this.seaMesh = null;
     this.tidePhase = 0; // 0..2PI; low tide when sin < 0
-    this.tideLevel = 0;
+    this.tideLevel = -0.35;
 
-    this._buildGround();
-    this._buildSanctuary();
+    this._buildDecorativeFoliage();
     this._buildNaturalRockOutcrops();
     this._buildHarvestNodes();
     this._buildForestFog();
     this._buildRouteBlueprints();
     this._buildRelics();
+    this._buildDriftingClouds();
   }
 
-  _buildGround() {
-    // 3 distinct 120-degree biome wedges
-    const makeSector = (startAngle, length, color, y = -0.05) => {
-      const geo = new THREE.CircleGeometry(WORLD_RADIUS, 36, startAngle, length);
-      const mat = new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.92,
-        flatShading: true,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = y;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-      return mesh;
-    };
-
-    // Note: CircleGeometry rotates around -Z when rotated -PI/2 on X, so atan2(z, x) corresponds to -theta!
-    // Sunken Sea: atan2(z, x) in [PI/6, 5PI/6] -> CircleGeometry theta in [-5PI/6, -PI/6]
-    makeSector((-5 * Math.PI) / 6, (2 * Math.PI) / 3, 0x0e7490, -0.55); // seabed sandbar
-    // Great Desert: atan2(z, x) in [-PI/2, PI/6] -> CircleGeometry theta in [-PI/6, PI/2]
-    makeSector(-Math.PI / 6, (2 * Math.PI) / 3, 0xeab308, -0.02);
-    // Deep Forest: remaining 120° -> CircleGeometry theta in [PI/2, 7PI/6]
-    makeSector(Math.PI / 2, (2 * Math.PI) / 3, 0x15803d, -0.02);
-
-    // Animated translucent Sea Water plane over the South sector
-    const seaGeo = new THREE.CircleGeometry(WORLD_RADIUS + 4, 36, (-5 * Math.PI) / 6, (2 * Math.PI) / 3);
-    const seaMat = new THREE.MeshStandardMaterial({
-      color: 0x06b6d4,
-      roughness: 0.25,
-      metalness: 0.1,
-      transparent: true,
-      opacity: 0.78,
-    });
-    this.seaMesh = new THREE.Mesh(seaGeo, seaMat);
-    this.seaMesh.rotation.x = -Math.PI / 2;
-    this.seaMesh.position.y = -0.15;
-    this.scene.add(this.seaMesh);
-  }
-
-  _buildSanctuary() {
-    const islandGeo = new THREE.CylinderGeometry(SANCTUARY_RADIUS, SANCTUARY_RADIUS + 1.2, 0.7, 24);
-    const islandMat = new THREE.MeshStandardMaterial({
-      color: 0x65a30d,
+  _buildDecorativeFoliage() {
+    // 1. Instanced grass tufts across Sanctuary & Forest
+    const grassGeo = new THREE.ConeGeometry(0.16, 0.55, 4);
+    const grassMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
       roughness: 0.85,
       flatShading: true,
     });
-    const island = new THREE.Mesh(islandGeo, islandMat);
-    island.position.y = -0.32;
-    island.receiveShadow = true;
-    this.scene.add(island);
+    const grassMatrices = [];
+    const dummy = new THREE.Object3D();
 
-    // Stone border ring
-    const rimGeo = new THREE.TorusGeometry(SANCTUARY_RADIUS, 0.35, 6, 36);
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9, flatShading: true });
-    const rim = new THREE.Mesh(rimGeo, rimMat);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.05;
-    this.scene.add(rim);
+    for (let i = 0; i < 260; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 6 + Math.random() * 58;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const biome = getBiomeAt(x, z);
+      if (biome !== 'forest' && biome !== 'sanctuary') continue;
+      if (r < 7.5) continue;
+      const y = getTerrainHeight(x, z);
+      dummy.position.set(x, y + 0.22, z);
+      dummy.rotation.set((Math.random() - 0.5) * 0.2, Math.random() * Math.PI, (Math.random() - 0.5) * 0.2);
+      const s = 0.7 + Math.random() * 0.8;
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      grassMatrices.push(dummy.matrix.clone());
+    }
 
-    // Directional biome signposts
-    const signs = [
-      { x: -10.5, z: -6.2, text: '🌲 FOREST' },
-      { x: 10.5, z: -6.2, text: '🏜️ DESERT' },
-      { x: 0, z: 11.2, text: '🌊 SEA' },
+    if (grassMatrices.length > 0) {
+      const inst = new THREE.InstancedMesh(grassGeo, grassMat, grassMatrices.length);
+      grassMatrices.forEach((m, i) => inst.setMatrixAt(i, m));
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
+    }
+
+    // 2. Stylized Desert Cacti & Bleached Rib Arches (NE)
+    const cactusMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8, flatShading: true });
+    const cactusSpots = [
+      [18, -12], [26, -7], [31, -24], [40, -16], [49, -22], [53, -38], [21, -28], [44, -8],
     ];
-    signs.forEach((s) => {
-      const sp = makeTextSprite(s.text, 'rgba(15,23,42,0.75)', '#f8fafc');
-      sp.scale.set(3.2, 0.8, 1);
-      sp.position.set(s.x, 1.9, s.z);
-      this.scene.add(sp);
+    cactusSpots.forEach(([x, z]) => {
+      const y = getTerrainHeight(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = Math.random() * Math.PI * 2;
+
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 2.2, 6), cactusMat);
+      stem.position.y = 1.1;
+      stem.castShadow = true;
+      g.add(stem);
+
+      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.9, 6), cactusMat);
+      armL.position.set(-0.42, 1.35, 0);
+      armL.rotation.z = Math.PI / 4;
+      g.add(armL);
+
+      const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.8, 6), cactusMat);
+      armR.position.set(0.38, 1.05, 0);
+      armR.rotation.z = -Math.PI / 4;
+      g.add(armR);
+
+      this.scene.add(g);
+    });
+
+    // 3. Coastal Palm Trees near the Southern Beach
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9, flatShading: true });
+    const frondMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75, flatShading: true });
+    const palmSpots = [[-9.5, 11.2], [9.5, 11.2], [-12.5, 8.2], [12.5, 8.2]];
+    palmSpots.forEach(([x, z]) => {
+      const y = getTerrainHeight(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 3.6, 6), trunkMat);
+      trunk.position.y = 1.75;
+      trunk.rotation.z = x > 0 ? -0.15 : 0.15;
+      trunk.castShadow = true;
+      g.add(trunk);
+
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.1, 4), frondMat);
+        frond.position.set(Math.cos(a) * 0.75, 3.5, Math.sin(a) * 0.75);
+        frond.rotation.z = Math.PI / 2.6;
+        frond.rotation.y = -a;
+        frond.castShadow = true;
+        g.add(frond);
+      }
+      this.scene.add(g);
     });
   }
 
   _buildNaturalRockOutcrops() {
-    // Small safe rocky islands scattered in the desert so player can duck off sand
     const spots = [
-      { x: 23, z: -4, r: 3.1 },
-      { x: 35, z: -10, r: 3.4 },
-      { x: 25, z: -26, r: 3.0 },
+      { x: 23, z: -4, r: 3.2 },
+      { x: 35, z: -10, r: 3.5 },
+      { x: 25, z: -26, r: 3.1 },
       { x: 48, z: -16, r: 3.6 },
       { x: 46, z: -38, r: 3.4 },
-      { x: 58, z: -22, r: 3.2 },
+      { x: 58, z: -22, r: 3.3 },
     ];
-    const mat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.92, flatShading: true });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xa8a29e, roughness: 0.92, flatShading: true });
     spots.forEach((s) => {
-      const slab = new THREE.Mesh(new THREE.CylinderGeometry(s.r, s.r + 0.5, 0.42, 7), mat);
-      slab.position.set(s.x, 0.18, s.z);
+      const y = getTerrainHeight(s.x, s.z);
+      const slab = new THREE.Mesh(new THREE.CylinderGeometry(s.r, s.r + 0.65, 0.55, 8), mat);
+      slab.position.set(s.x, y + 0.12, s.z);
       slab.receiveShadow = true;
       slab.castShadow = true;
       this.scene.add(slab);
@@ -129,12 +152,12 @@ export class WorldEnvironment {
   _buildHarvestNodes() {
     // 1. Starter Stone Boulders around Sanctuary rim
     const starterStones = [
-      { x: -9.5, z: 3.5 },
-      { x: -7.5, z: 8.5 },
-      { x: 9.8, z: 3.0 },
-      { x: 8.0, z: 8.2 },
-      { x: 11.0, z: -1.5 },
-      { x: -11.2, z: -1.2 },
+      { x: -9.8, z: 3.2 },
+      { x: -7.8, z: 8.0 },
+      { x: 9.8, z: 3.2 },
+      { x: 7.8, z: 8.0 },
+      { x: 10.6, z: -2.0 },
+      { x: -10.6, z: -2.0 },
     ];
     starterStones.forEach((p, i) =>
       this._addNode({
@@ -171,7 +194,7 @@ export class WorldEnvironment {
       });
     });
 
-    // 3. Great Desert Layered Sand Mounds (NE) — physically shrink when dug!
+    // 3. Great Desert Layered Sand Mounds (NE)
     const desertPoints = [
       [20, -5], [22, -15], [16, -21], [27, -23], [32, -8],
       [35, -19], [38, -29], [28, -34], [43, -12], [46, -27],
@@ -194,7 +217,7 @@ export class WorldEnvironment {
       });
     });
 
-    // 4. Sunken Sea Shipwrecks & Coral Reefs (South) — salvageable at Low Tide!
+    // 4. Sunken Sea Shipwrecks & Coral Reefs (South)
     const seaPoints = [
       [-8, 22], [8, 23], [-12, 30], [11, 31], [-7, 38],
       [9, 39], [-14, 46], [13, 47], [-6, 53], [7, 54],
@@ -216,89 +239,110 @@ export class WorldEnvironment {
   }
 
   _addNode(cfg) {
+    const y = getTerrainHeight(cfg.x, cfg.z);
     const group = new THREE.Group();
-    group.position.set(cfg.x, 0, cfg.z);
+    group.position.set(cfg.x, y, cfg.z);
+    group.rotation.y = Math.random() * Math.PI * 2;
 
     if (cfg.type === 'wood' || cfg.type === 'ironwood') {
       const trunkColor = cfg.type === 'ironwood' ? 0x451a03 : 0x78350f;
-      const leafColor = cfg.type === 'ironwood' ? 0x065f46 : 0x22c55e;
+      const leafColors =
+        cfg.type === 'ironwood'
+          ? [0x064e3b, 0x065f46, 0x047857]
+          : [0x15803d, 0x16a34a, 0x22c55e];
+
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.42, 1.9, 6),
+        new THREE.CylinderGeometry(0.24, 0.44, 2.2, 6),
         new THREE.MeshStandardMaterial({ color: trunkColor, roughness: 0.9, flatShading: true })
       );
-      trunk.position.y = 0.95;
+      trunk.position.y = 1.05;
       trunk.castShadow = true;
       group.add(trunk);
 
-      const foliage1 = new THREE.Mesh(
-        new THREE.ConeGeometry(1.45, 2.5, 7),
-        new THREE.MeshStandardMaterial({ color: leafColor, roughness: 0.8, flatShading: true })
-      );
-      foliage1.position.y = 2.6;
-      foliage1.castShadow = true;
-      group.add(foliage1);
-
-      const foliage2 = new THREE.Mesh(
-        new THREE.ConeGeometry(1.05, 1.9, 7),
-        new THREE.MeshStandardMaterial({ color: leafColor, roughness: 0.75, flatShading: true })
-      );
-      foliage2.position.y = 3.9;
-      foliage2.castShadow = true;
-      group.add(foliage2);
+      // Multi-cluster stylized organic canopy (not a naked cone!)
+      const puffs = [
+        { x: 0, y: 2.8, z: 0, r: 1.45, c: leafColors[0] },
+        { x: 0.72, y: 2.55, z: 0.4, r: 0.95, c: leafColors[1] },
+        { x: -0.68, y: 2.6, z: -0.35, r: 1.02, c: leafColors[1] },
+        { x: 0.1, y: 3.75, z: -0.1, r: 0.92, c: leafColors[2] },
+      ];
+      puffs.forEach((p) => {
+        const mesh = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(p.r, 0),
+          new THREE.MeshStandardMaterial({ color: p.c, roughness: 0.78, flatShading: true })
+        );
+        mesh.position.set(p.x, p.y, p.z);
+        mesh.scale.set(1.05, 0.88, 1.05);
+        mesh.castShadow = true;
+        group.add(mesh);
+      });
     } else if (cfg.type === 'stone') {
-      const rock = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1.15, 0),
-        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.92, flatShading: true })
-      );
-      rock.position.y = 0.75;
-      rock.scale.set(1.1, 0.8, 1.0);
-      rock.castShadow = true;
-      group.add(rock);
+      // Multi-rock cluster with smaller companion stones
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.92, flatShading: true });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95, flatShading: true });
+      const main = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), stoneMat);
+      main.position.y = 0.65;
+      main.scale.set(1.15, 0.78, 0.95);
+      main.castShadow = true;
+      group.add(main);
+
+      const sub1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), darkMat);
+      sub1.position.set(0.75, 0.35, 0.4);
+      sub1.castShadow = true;
+      group.add(sub1);
+
+      const sub2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), stoneMat);
+      sub2.position.set(-0.65, 0.28, -0.35);
+      group.add(sub2);
     } else if (cfg.isSandMound) {
-      // Buried scrap peeking out of a diggable sand mound
       const mound = new THREE.Mesh(
-        new THREE.ConeGeometry(1.8, 1.25, 8),
+        new THREE.ConeGeometry(1.9, 1.15, 9),
         new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.95, flatShading: true })
       );
-      mound.position.y = 0.55;
+      mound.position.y = 0.48;
       mound.receiveShadow = true;
       group.add(mound);
 
       const scrap = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.55, 0),
-        new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.6, roughness: 0.35 })
+        new THREE.OctahedronGeometry(0.58, 0),
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.65, roughness: 0.3 })
       );
-      scrap.position.set(0.15, 1.05, 0);
+      scrap.position.set(0.15, 0.98, 0);
       scrap.castShadow = true;
       group.add(scrap);
       cfg.moundMesh = mound;
     } else if (cfg.type === 'resin') {
-      // Sunken wreck crate + glowing turquoise coral crystal
-      const crate = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 0.9, 1.1),
-        new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.85, flatShading: true })
-      );
-      crate.position.y = 0.15;
-      crate.rotation.y = 0.4;
+      // Sunken shipwreck ribs + glowing coral cluster sitting on seabed
+      group.position.y = Math.max(-0.85, y);
+      const hullMat = new THREE.MeshStandardMaterial({
+        color: 0x713f12,
+        map: this.woodTex,
+        roughness: 0.88,
+        flatShading: true,
+      });
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 1.1), hullMat);
+      crate.position.y = 0.35;
+      crate.rotation.set(0.12, 0.4, -0.08);
       group.add(crate);
 
       const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.65, 0),
+        new THREE.OctahedronGeometry(0.68, 0),
         new THREE.MeshStandardMaterial({
           color: 0x2dd4bf,
           emissive: 0x0d9488,
-          emissiveIntensity: 0.45,
-          roughness: 0.3,
+          emissiveIntensity: 0.55,
+          roughness: 0.25,
           flatShading: true,
         })
       );
-      crystal.position.set(0, 0.85, 0);
+      crystal.position.set(0, 1.05, 0);
       group.add(crystal);
     }
 
     this.scene.add(group);
     this.nodes.push({
       ...cfg,
+      baseY: group.position.y,
       group,
       hp: cfg.maxHp,
       respawnTimer: 0,
@@ -308,7 +352,6 @@ export class WorldEnvironment {
   }
 
   _buildForestFog() {
-    // Soft translucent dark-teal shadow clouds over deep forest until lanterns clear them
     const spots = [
       { x: -27, z: -16, clearBy: 'forest_lantern_1' },
       { x: -38, z: -22, clearBy: 'forest_outpost' },
@@ -319,11 +362,11 @@ export class WorldEnvironment {
       const mat = new THREE.MeshBasicMaterial({
         color: 0x0f172a,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.38,
         depthWrite: false,
       });
       const cloud = new THREE.Mesh(new THREE.SphereGeometry(7.2, 10, 8), mat);
-      cloud.position.set(s.x, 2.8, s.z);
+      cloud.position.set(s.x, getTerrainHeight(s.x, s.z) + 2.8, s.z);
       cloud.scale.set(1.2, 0.45, 1.2);
       this.scene.add(cloud);
       this.forestFogClouds.push({ mesh: cloud, clearBy: s.clearBy });
@@ -332,31 +375,35 @@ export class WorldEnvironment {
 
   _buildRouteBlueprints() {
     ROUTE_BLUEPRINTS.forEach((bp) => {
+      const isSea = bp.biome === 'sea';
+      const y = isSea ? 0 : getTerrainHeight(bp.x, bp.z);
+
       const group = new THREE.Group();
-      group.position.set(bp.x, 0, bp.z);
+      group.position.set(bp.x, y, bp.z);
       group.rotation.y = bp.rot || 0;
 
-      // Blueprint ghost pad
+      // Clean glowing ground ring + proximity-fading badge (no screen-wide text clutter!)
       const ghost = new THREE.Group();
+      const ringColor = bp.biome === 'forest' ? 0x4ade80 : bp.biome === 'desert' ? 0xfbbf24 : 0x38bdf8;
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(1.7, 2.2, 24),
+        new THREE.RingGeometry(1.6, 2.05, 24),
         new THREE.MeshBasicMaterial({
-          color: bp.biome === 'forest' ? 0x4ade80 : bp.biome === 'desert' ? 0xfbbf24 : 0x38bdf8,
+          color: ringColor,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.8,
+          opacity: 0.85,
         })
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.12;
+      ring.position.y = isSea ? 0.35 : 0.16;
       ghost.add(ring);
 
-      const label = makeTextSprite(`${bp.label} (${formatCost(bp.cost)})`);
-      label.position.set(0, 2.6, 0);
+      const label = makeTextSprite(`${bp.label} · ${formatCost(bp.cost)}`);
+      label.position.set(0, 2.4, 0);
+      label.material.opacity = 0;
       ghost.add(label);
       group.add(ghost);
 
-      // Built structure mesh
       const built = this._createStructureMesh(bp);
       built.visible = false;
       group.add(built);
@@ -366,6 +413,8 @@ export class WorldEnvironment {
         ...bp,
         group,
         ghost,
+        ring,
+        label,
         built,
         isBuilt: false,
       });
@@ -374,16 +423,20 @@ export class WorldEnvironment {
 
   _createStructureMesh(bp) {
     const g = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85, flatShading: true });
+    const woodMat = new THREE.MeshStandardMaterial({
+      color: 0x92400e,
+      map: this.woodTex,
+      roughness: 0.85,
+      flatShading: true,
+    });
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.88, flatShading: true });
     const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.45 });
 
     if (bp.kind === 'palisade') {
-      // Twin log palisade walls lining the forest path
       [-2.8, 2.8].forEach((side) => {
         for (let i = -2; i <= 2; i++) {
-          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 2.4, 6), woodMat);
-          log.position.set(i * 1.1, 1.2, side);
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 2.4, 6), woodMat);
+          log.position.set(i * 1.1, 1.15, side);
           log.castShadow = true;
           g.add(log);
         }
@@ -420,10 +473,9 @@ export class WorldEnvironment {
       light.position.set(0, 3.2, 2.0);
       g.add(light);
     } else if (bp.kind === 'stone_pad' || bp.kind === 'stone_bunker') {
-      // Silent Stone Slabs that completely mask footsteps from Sandworms
       const radius = bp.kind === 'stone_bunker' ? 4.4 : 3.4;
-      const slab = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.35, 0.36, 8), stoneMat);
-      slab.position.y = 0.18;
+      const slab = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.35, 0.38, 8), stoneMat);
+      slab.position.y = 0.16;
       slab.receiveShadow = true;
       g.add(slab);
 
@@ -431,7 +483,7 @@ export class WorldEnvironment {
         for (let i = 0; i < 6; i++) {
           const a = (i / 6) * Math.PI * 2;
           const wall = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.6, 0.55), stoneMat);
-          wall.position.set(Math.cos(a) * 3.2, 1.0, Math.sin(a) * 3.2);
+          wall.position.set(Math.cos(a) * 3.2, 0.95, Math.sin(a) * 3.2);
           wall.rotation.y = -a + Math.PI / 2;
           wall.castShadow = true;
           g.add(wall);
@@ -439,18 +491,17 @@ export class WorldEnvironment {
       }
     } else if (bp.kind === 'pier' || bp.kind === 'sea_dock') {
       const width = bp.kind === 'sea_dock' ? 6.6 : 4.6;
-      const len = bp.kind === 'sea_dock' ? 6.6 : 11.5;
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.35, len), woodMat);
+      const len = bp.kind === 'sea_dock' ? 6.6 : 12.2;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.36, len), woodMat);
       deck.position.y = 0.45;
       deck.receiveShadow = true;
       deck.castShadow = true;
       g.add(deck);
 
-      // Iron anchor pilings on corners
       [-width / 2 + 0.35, width / 2 - 0.35].forEach((px) => {
         [-len / 2 + 0.6, len / 2 - 0.6].forEach((pz) => {
-          const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 2.4, 6), ironMat);
-          piling.position.set(px, 0.3, pz);
+          const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 3.0, 6), ironMat);
+          piling.position.set(px, -0.35, pz);
           g.add(piling);
         });
       });
@@ -460,14 +511,15 @@ export class WorldEnvironment {
 
   _buildRelics() {
     RELIC_LOCATIONS.forEach((rel) => {
+      const y = rel.biome === 'sea' ? -0.35 : getTerrainHeight(rel.x, rel.z);
       const group = new THREE.Group();
-      group.position.set(rel.x, 0, rel.z);
+      group.position.set(rel.x, y, rel.z);
 
       const ped = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.5, 1.9, 0.9, 8),
+        new THREE.CylinderGeometry(1.5, 1.9, 1.1, 8),
         new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7, flatShading: true })
       );
-      ped.position.y = 0.45;
+      ped.position.y = 0.55;
       group.add(ped);
 
       const gem = new THREE.Mesh(
@@ -475,21 +527,47 @@ export class WorldEnvironment {
         new THREE.MeshStandardMaterial({
           color: rel.color,
           emissive: rel.color,
-          emissiveIntensity: 0.6,
+          emissiveIntensity: 0.65,
           roughness: 0.2,
           flatShading: true,
         })
       );
-      gem.position.y = 2.1;
+      gem.position.y = 2.25;
       group.add(gem);
 
       const label = makeTextSprite(`🔮 ${rel.name}`, 'rgba(15,23,42,0.88)', '#e9d5ff');
-      label.position.set(0, 3.8, 0);
+      label.position.set(0, 3.9, 0);
       group.add(label);
 
       this.scene.add(group);
       this.relics.push({ ...rel, group, gem, label, collected: false });
     });
+  }
+
+  _buildDriftingClouds() {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.85,
+    });
+    for (let i = 0; i < 12; i++) {
+      const c = new THREE.Group();
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(2.4 + Math.random() * 1.6, 0), mat);
+        puff.position.set((p - 1) * 2.3, Math.random() * 0.6, (Math.random() - 0.5) * 1.4);
+        puff.scale.set(1.2, 0.55, 1.0);
+        c.add(puff);
+      }
+      c.position.set(
+        (Math.random() - 0.5) * 140,
+        24 + Math.random() * 10,
+        (Math.random() - 0.5) * 140
+      );
+      this.scene.add(c);
+      this.clouds.push({ group: c, speed: 0.6 + Math.random() * 0.7 });
+    }
   }
 
   syncBuiltRoutes(builtRoutes, collectedRelics) {
@@ -517,8 +595,19 @@ export class WorldEnvironment {
   }
 
   getTideNormalized() {
-    // 0 = lowest tide, 1 = highest tide
     return (Math.sin(this.tidePhase) + 1) * 0.5;
+  }
+
+  // Exact walkable ground elevation (including elevated Sea Piers & Desert Rock Pads)
+  getWalkableY(x, z) {
+    let y = getTerrainHeight(x, z);
+    for (const bp of this.blueprints) {
+      if (!bp.isBuilt) continue;
+      if ((bp.kind === 'pier' || bp.kind === 'sea_dock') && Math.hypot(x - bp.x, z - bp.z) <= bp.safeRadius) {
+        y = Math.max(y, 0.62);
+      }
+    }
+    return y;
   }
 
   isSafeSpot(x, z, biome) {
@@ -535,16 +624,25 @@ export class WorldEnvironment {
     return false;
   }
 
-  update(dt, time) {
-    // Tide cycle (~28s full cycle)
+  update(dt, time, playerX, playerZ) {
+    // Tide stays strictly below Sanctuary (y=1.45), Forest (y>0.6), and Desert (y>0.5)
     this.tidePhase += dt * 0.22;
     const tideNorm = this.getTideNormalized();
-    this.tideLevel = -0.52 + tideNorm * 0.82; // low tide exposes seabed, high tide floods
-    if (this.seaMesh) {
-      this.seaMesh.position.y = this.tideLevel + Math.sin(time * 2.1) * 0.04;
+    this.tideLevel = -0.68 + tideNorm * 0.72; // -0.68 (low tide) to +0.04 (high tide)
+    this.terrain.updateWater(dt, time, this.tideLevel);
+
+    // Proximity fade on blueprint labels so the world looks clean!
+    for (const bp of this.blueprints) {
+      if (bp.isBuilt) continue;
+      const d = Math.hypot(playerX - bp.x, playerZ - bp.z);
+      const alpha = Math.max(0, Math.min(1, 1 - (d - 7.5) / 7.5));
+      bp.label.material.opacity = alpha;
+      bp.label.visible = alpha > 0.04;
+      const pulse = 1 + Math.sin(time * 3.2) * 0.06;
+      bp.ring.scale.set(pulse, pulse, 1);
     }
 
-    // Node respawn & hit-shake animation
+    // Node respawn & hit-shake
     for (const node of this.nodes) {
       if (!node.active) {
         node.respawnTimer -= dt;
@@ -563,12 +661,18 @@ export class WorldEnvironment {
       }
     }
 
-    // Relic float spin
+    // Relic spin
     for (const r of this.relics) {
       if (!r.collected) {
         r.gem.rotation.y = time * 1.6;
-        r.gem.position.y = 2.05 + Math.sin(time * 2.8) * 0.25;
+        r.gem.position.y = 2.25 + Math.sin(time * 2.8) * 0.25;
       }
+    }
+
+    // Drifting sky clouds
+    for (const c of this.clouds) {
+      c.group.position.x += c.speed * dt;
+      if (c.group.position.x > 80) c.group.position.x = -80;
     }
   }
 }

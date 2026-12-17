@@ -1,25 +1,23 @@
 import * as THREE from 'three';
 import { sound } from '../audio/sound.js';
+import { getTerrainHeight } from './terrain.js';
 
 export class ThreatManager {
   constructor(scene, particles) {
     this.scene = scene;
     this.particles = particles;
 
-    // 1. Desert Sandworm state
-    this.sandVibration = 0; // 0..100
-    this.wormState = 'idle'; // idle | telegraph | erupting
+    this.sandVibration = 0;
+    this.wormState = 'idle';
     this.wormTimer = 0;
     this.wormTarget = new THREE.Vector3();
     this.rippleTimer = 0;
     this.ripples = [];
     this.wormGroup = this._buildSandworm();
 
-    // 2. Forest Lurkers
     this.lurkers = [];
     this._buildForestLurkers();
 
-    // 3. Sea Serpent
     this.serpentAngle = 0;
     this.serpentGroup = this._buildSeaSerpent();
     this.hitCooldown = 0;
@@ -50,7 +48,6 @@ export class ThreatManager {
       g.add(seg);
     }
 
-    // Glowing mandibles at head
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
       const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.1, 4), mawMat);
@@ -91,7 +88,7 @@ export class ThreatManager {
       eyeR.position.x = 0.32;
       g.add(eyeL, eyeR);
 
-      g.position.set(h.x, 0, h.z);
+      g.position.set(h.x, getTerrainHeight(h.x, h.z), h.z);
       this.scene.add(g);
       this.lurkers.push({
         group: g,
@@ -129,6 +126,7 @@ export class ThreatManager {
   }
 
   _spawnRipple(x, z, color = 0xf97316) {
+    const y = getTerrainHeight(x, z);
     const mesh = new THREE.Mesh(
       new THREE.RingGeometry(0.5, 0.85, 24),
       new THREE.MeshBasicMaterial({
@@ -139,7 +137,7 @@ export class ThreatManager {
       })
     );
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, 0.08, z);
+    mesh.position.set(x, y + 0.14, z);
     this.scene.add(mesh);
     this.ripples.push({ mesh, life: 0.75, maxLife: 0.75 });
   }
@@ -149,7 +147,6 @@ export class ThreatManager {
 
     const isSafe = env.isSafeSpot(player.x, player.z, biome);
 
-    // Update ground seismic ripples
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const r = this.ripples[i];
       r.life -= dt;
@@ -164,7 +161,7 @@ export class ThreatManager {
       r.mesh.material.opacity = (1 - p) * 0.8;
     }
 
-    // --- 1. DESERT SANDWORM LOGIC ---
+    // --- 1. DESERT SANDWORM ---
     if (biome === 'desert' && !isSafe) {
       const rate = isDigging ? 36 : isMoving ? 20 : 4;
       this.sandVibration = Math.min(100, this.sandVibration + rate * dt);
@@ -180,14 +177,13 @@ export class ThreatManager {
         }
       }
     } else {
-      // Stepping on Silent Stone Slabs or Rock Outcrops drops vibration fast!
       this.sandVibration = Math.max(0, this.sandVibration - 52 * dt);
     }
 
     if (this.wormState === 'idle' && this.sandVibration >= 100) {
       this.wormState = 'telegraph';
       this.wormTimer = 1.05;
-      this.wormTarget.set(player.x, 0, player.z);
+      this.wormTarget.set(player.x, getTerrainHeight(player.x, player.z), player.z);
       sound.warningPulse();
       this._spawnRipple(player.x, player.z, 0xf43f5e);
     } else if (this.wormState === 'telegraph') {
@@ -195,7 +191,7 @@ export class ThreatManager {
       if (Math.random() < 0.35) {
         this.particles.burst({
           x: this.wormTarget.x,
-          y: 0.2,
+          y: this.wormTarget.y + 0.3,
           z: this.wormTarget.z,
           color: 0xd97706,
           count: 3,
@@ -207,10 +203,10 @@ export class ThreatManager {
         this.wormState = 'erupting';
         this.wormTimer = 1.35;
         this.wormGroup.visible = true;
-        this.wormGroup.position.set(this.wormTarget.x, -4, this.wormTarget.z);
+        this.wormGroup.position.set(this.wormTarget.x, this.wormTarget.y - 4, this.wormTarget.z);
         this.particles.burst({
           x: this.wormTarget.x,
-          y: 0.6,
+          y: this.wormTarget.y + 0.6,
           z: this.wormTarget.z,
           color: 0xf59e0b,
           count: 26,
@@ -228,8 +224,7 @@ export class ThreatManager {
     } else if (this.wormState === 'erupting') {
       this.wormTimer -= dt;
       const t = 1 - this.wormTimer / 1.35;
-      // Dramatic vertical arc out of the sand and back down
-      this.wormGroup.position.y = Math.sin(t * Math.PI) * 8.2 - 1.5;
+      this.wormGroup.position.y = this.wormTarget.y + Math.sin(t * Math.PI) * 8.2 - 1.5;
       this.wormGroup.rotation.y = time * 4;
       if (this.wormTimer <= 0) {
         this.wormState = 'idle';
@@ -260,14 +255,14 @@ export class ThreatManager {
       if (d > 0.2) {
         const nextX = l.group.position.x + (dx / d) * speed * dt;
         const nextZ = l.group.position.z + (dz / d) * speed * dt;
-        // Palisades, Lanterns & Watch-Huts physically repel lurkers!
         if (!env.isSafeSpot(nextX, nextZ, 'forest')) {
           l.group.position.x = nextX;
           l.group.position.z = nextZ;
           l.group.rotation.y = Math.atan2(dx, dz);
         }
       }
-      l.group.position.y = Math.sin(time * 5 + l.phase) * 0.22;
+      const gy = getTerrainHeight(l.group.position.x, l.group.position.z);
+      l.group.position.y = gy + Math.sin(time * 5 + l.phase) * 0.22;
 
       if (
         biome === 'forest' &&

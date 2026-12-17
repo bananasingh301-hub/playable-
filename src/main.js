@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getBiomeAt } from './world/config.js';
+import { createSkyDome } from './world/textures.js';
 import { GameState } from './systems/gameState.js';
 import { InputController } from './systems/input.js';
 import { ParticleSystem } from './systems/particles.js';
@@ -18,29 +19,30 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.12;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x7dd3fc);
-scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+scene.fog = new THREE.FogExp2(0xbae6fd, 0.0068);
+scene.add(createSkyDome());
 
-const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 220);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.5, 260);
 
-// Warm sunlit daylight lighting
-const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x854d0e, 0.95);
+// Golden-hour sunlit lighting
+const hemi = new THREE.HemisphereLight(0xfef9c3, 0x3f6212, 0.92);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xfffbeb, 1.55);
-sun.position.set(32, 54, 28);
+const sun = new THREE.DirectionalLight(0xfff7ed, 1.7);
+sun.position.set(36, 48, 28);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.near = 5;
-sun.shadow.camera.far = 160;
-const d = 58;
+sun.shadow.camera.far = 165;
+const d = 60;
 sun.shadow.camera.left = -d;
 sun.shadow.camera.right = d;
 sun.shadow.camera.top = d;
 sun.shadow.camera.bottom = -d;
+sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 // Core Systems
@@ -60,9 +62,10 @@ function resetWorld() {
   state.reset(true);
   player.x = 0;
   player.z = 7.5;
+  player.y = env.getWalkableY(0, 7.5);
   player.setToolLevel(0);
   house.launching = false;
-  house.root.position.set(0, 0, -2.5);
+  house.root.position.set(0, house.baseY, -2.5);
   house.root.rotation.set(0, 0, 0);
   house.syncStage(0, false);
   house.updatePadLabels(state.nextHouseStage, state.nextTool, false);
@@ -75,12 +78,10 @@ const hud = new HUDController({
   onPlayAgain: resetWorld,
 });
 
-// Audio sync with YouTube Playables
 ytBridge.onAudioChange((enabled) => {
   sound.setMuted(!enabled);
 });
 
-// Responsive resize
 function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -94,20 +95,20 @@ function onPlayerHit(message) {
   const spilled = state.spillBagFraction(0.35);
   hud.spawnPopup(
     spilled > 0 ? `${message} (-${spilled} bag)` : message,
-    { x: player.x, y: 1.5, z: player.z },
+    { x: player.x, y: player.y + 1.5, z: player.z },
     camera,
     '#fb7185'
   );
-  particles.burst({ x: player.x, y: 1.2, z: player.z, color: 0xf43f5e, count: 18, speed: 6, up: 5 });
-  // Knock back safely to Central Sanctuary
+  particles.burst({ x: player.x, y: player.y + 1.2, z: player.z, color: 0xf43f5e, count: 18, speed: 6, up: 5 });
   player.x = 0;
   player.z = 7.5;
+  player.y = env.getWalkableY(0, 7.5);
   threats.sandVibration = 0;
 }
 
 function handleHarvesting(dt) {
   let nearest = null;
-  let nearestDist = 3.15;
+  let nearestDist = 3.25;
 
   for (const node of env.nodes) {
     if (!node.active) continue;
@@ -123,7 +124,6 @@ function handleHarvesting(dt) {
     return false;
   }
 
-  // Check tool or tide restrictions
   if (nearest.lowTideOnly && !env.isLowTide()) {
     player.setActionHighlight(true, 0xf43f5e);
     return false;
@@ -133,7 +133,7 @@ function handleHarvesting(dt) {
     if (harvestTimer <= 0) {
       harvestTimer = 1.1;
       const req = nearest.minTool === 1 ? 'Need Shovel & Pick!' : 'Need Iron Axe!';
-      hud.spawnPopup(req, { x: nearest.x, y: 1.2, z: nearest.z }, camera, '#fca5a5');
+      hud.spawnPopup(req, { x: nearest.x, y: nearest.baseY + 1.2, z: nearest.z }, camera, '#fca5a5');
     }
     harvestTimer -= dt;
     return false;
@@ -149,21 +149,20 @@ function handleHarvesting(dt) {
 
     if (nearest.type === 'wood' || nearest.type === 'ironwood') {
       sound.chop();
-      particles.burst({ x: nearest.x, y: 1.4, z: nearest.z, color: 0x92400e, count: 7 });
+      particles.burst({ x: nearest.x, y: nearest.baseY + 1.4, z: nearest.z, color: 0x92400e, count: 7 });
     } else if (nearest.type === 'stone') {
       sound.mine();
-      particles.burst({ x: nearest.x, y: 1.0, z: nearest.z, color: 0xcbd5e1, count: 7 });
+      particles.burst({ x: nearest.x, y: nearest.baseY + 1.0, z: nearest.z, color: 0xcbd5e1, count: 7 });
     } else if (nearest.isSandMound) {
       sound.dig();
-      // Physical layered digging: mound visibly shrinks!
       if (nearest.moundMesh) {
         const ratio = Math.max(0.25, nearest.hp / nearest.maxHp);
         nearest.moundMesh.scale.set(1, ratio, 1);
       }
-      particles.burst({ x: nearest.x, y: 0.7, z: nearest.z, color: 0xf59e0b, count: 9 });
+      particles.burst({ x: nearest.x, y: nearest.baseY + 0.7, z: nearest.z, color: 0xf59e0b, count: 9 });
     } else if (nearest.type === 'resin') {
       sound.splash();
-      particles.burst({ x: nearest.x, y: 0.9, z: nearest.z, color: 0x2dd4bf, count: 9 });
+      particles.burst({ x: nearest.x, y: nearest.baseY + 0.9, z: nearest.z, color: 0x2dd4bf, count: 9 });
     }
 
     if (nearest.hp <= 0) {
@@ -178,7 +177,7 @@ function handleHarvesting(dt) {
       const labels = { wood: 'Wood', stone: 'Stone', iron: 'Iron', resin: 'Resin' };
       hud.spawnPopup(
         `+${nearest.yieldAmount} ${labels[resKey]}`,
-        { x: nearest.x, y: 1.2, z: nearest.z },
+        { x: nearest.x, y: nearest.baseY + 1.2, z: nearest.z },
         camera,
         '#fef08a'
       );
@@ -194,7 +193,6 @@ function handlePadsAndRoutes(dt) {
     return;
   }
 
-  // 1. House Upgrade / Launch Pad
   if (Math.hypot(player.x - house.housePadPos.x, player.z - house.housePadPos.z) < 2.4) {
     const next = state.nextHouseStage;
     if (next && state.canAfford(next.cost)) {
@@ -210,7 +208,6 @@ function handlePadsAndRoutes(dt) {
       padCooldown = 1.2;
       return;
     } else if (!next && !state.launched) {
-      // SKY-LIFT LAUNCH!
       state.launched = true;
       state.score += 1000;
       state.save();
@@ -225,7 +222,6 @@ function handlePadsAndRoutes(dt) {
     }
   }
 
-  // 2. Workbench Tool Upgrade Pad
   if (Math.hypot(player.x - house.workbenchPos.x, player.z - house.workbenchPos.z) < 2.4) {
     const nextTool = state.nextTool;
     if (nextTool && state.canAfford(nextTool.cost)) {
@@ -236,14 +232,13 @@ function handlePadsAndRoutes(dt) {
       sound.upgrade();
       player.setToolLevel(state.toolLevel);
       house.updatePadLabels(state.nextHouseStage, state.nextTool, state.launched);
-      particles.burst({ x: player.x, y: 1.5, z: player.z, color: 0x38bdf8, count: 20, speed: 5, up: 5 });
+      particles.burst({ x: player.x, y: player.y + 1.5, z: player.z, color: 0x38bdf8, count: 20, speed: 5, up: 5 });
       hud.spawnPopup(`${nextTool.icon} Crafted ${nextTool.name}!`, house.workbenchPos, camera, '#38bdf8');
       padCooldown = 1.2;
       return;
     }
   }
 
-  // 3. Biome Safe-Route Blueprints
   for (const bp of env.blueprints) {
     if (bp.isBuilt) continue;
     if (Math.hypot(player.x - bp.x, player.z - bp.z) < 2.8) {
@@ -254,15 +249,14 @@ function handlePadsAndRoutes(dt) {
         state.save();
         sound.buildSnap();
         env.syncBuiltRoutes(state.builtRoutes, state.collectedRelics);
-        particles.burst({ x: bp.x, y: 1.2, z: bp.z, color: 0x4ade80, count: 18, speed: 5.5, up: 5 });
-        hud.spawnPopup(`✅ ${bp.label} Built!`, { x: bp.x, y: 1.2, z: bp.z }, camera, '#4ade80');
+        particles.burst({ x: bp.x, y: player.y + 1.2, z: bp.z, color: 0x4ade80, count: 18, speed: 5.5, up: 5 });
+        hud.spawnPopup(`✅ ${bp.label} Built!`, { x: bp.x, y: player.y + 1.2, z: bp.z }, camera, '#4ade80');
         padCooldown = 0.8;
         return;
       }
     }
   }
 
-  // 4. Core Relics
   for (const rel of env.relics) {
     if (rel.collected) continue;
     if (Math.hypot(player.x - rel.x, player.z - rel.z) < 2.6) {
@@ -272,21 +266,21 @@ function handlePadsAndRoutes(dt) {
       sound.upgrade();
       env.syncBuiltRoutes(state.builtRoutes, state.collectedRelics);
       hud.bumpPill('relics');
-      particles.burst({ x: rel.x, y: 2.0, z: rel.z, color: rel.color, count: 26, speed: 7, up: 6 });
-      hud.spawnPopup(`🔮 ${rel.name} Found!`, { x: rel.x, y: 2.0, z: rel.z }, camera, '#e9d5ff');
+      particles.burst({ x: rel.x, y: player.y + 2.0, z: rel.z, color: rel.color, count: 26, speed: 7, up: 6 });
+      hud.spawnPopup(`🔮 ${rel.name} Found!`, { x: rel.x, y: player.y + 2.0, z: rel.z }, camera, '#e9d5ff');
       padCooldown = 0.8;
       return;
     }
   }
 }
 
-// Boot & main loop
 let lastTime = performance.now();
 let firstFrameSent = false;
 
 async function start() {
   await state.load();
   player.setToolLevel(state.toolLevel);
+  player.y = env.getWalkableY(player.x, player.z);
   house.syncStage(state.houseStage, false);
   house.updatePadLabels(state.nextHouseStage, state.nextTool, state.launched);
   env.syncBuiltRoutes(state.builtRoutes, state.collectedRelics);
@@ -305,27 +299,27 @@ function loop(now) {
   const biome = getBiomeAt(player.x, player.z);
   const isSafe = env.isSafeSpot(player.x, player.z, biome);
 
-  // Slow slightly when wading in deep water off a pier
   const inDeepWater = biome === 'sea' && !isSafe && !env.isLowTide();
-  const moveSpeed = inDeepWater ? 5.2 : 9.6;
+  const moveSpeed = inDeepWater ? 5.2 : 9.8;
 
-  player.update(dt, move, moveSpeed);
+  const groundY = env.getWalkableY(player.x, player.z);
+  player.update(dt, move, moveSpeed, groundY);
   const isDigging = handleHarvesting(dt);
   handlePadsAndRoutes(dt);
 
-  env.update(dt, time);
-  house.update(dt, time, state.houseStage);
+  env.update(dt, time, player.x, player.z);
+  house.update(dt, time, state.houseStage, player.x, player.z);
   threats.update(dt, time, player, env, biome, move.mag > 0.1, isDigging, onPlayerHit);
   particles.update(dt);
 
-  // Responsive camera follow (slightly pulled back on vertical 9:16 mobile)
+  // Closer, richer 3/4 golden-hour camera framing
   const isPortrait = window.innerHeight > window.innerWidth;
-  const camHeight = state.launched ? 24 + house.root.position.y * 0.45 : isPortrait ? 23 : 18.5;
-  const camBack = state.launched ? 28 : isPortrait ? 20.5 : 16.5;
+  const camHeight = state.launched ? 22 + house.root.position.y * 0.45 : isPortrait ? 19.5 : 15.5;
+  const camBack = state.launched ? 26 : isPortrait ? 19.5 : 16.5;
 
   const focusX = state.launched ? 0 : player.x;
   const focusZ = state.launched ? -2.5 : player.z;
-  const focusY = state.launched ? Math.min(18, house.root.position.y * 0.75) : 0.8;
+  const focusY = state.launched ? Math.min(18, house.root.position.y * 0.75) : player.y + 1.1;
 
   let shakeX = 0;
   let shakeY = 0;
@@ -336,7 +330,7 @@ function loop(now) {
   }
 
   camera.position.x += (focusX + shakeX - camera.position.x) * Math.min(1, dt * 6);
-  camera.position.y += (camHeight + shakeY - camera.position.y) * Math.min(1, dt * 5);
+  camera.position.y += (player.y + camHeight + shakeY - camera.position.y) * Math.min(1, dt * 5);
   camera.position.z += (focusZ + camBack - camera.position.z) * Math.min(1, dt * 6);
   camera.lookAt(focusX, focusY, focusZ);
 
