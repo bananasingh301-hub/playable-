@@ -1,31 +1,33 @@
 import * as THREE from 'three';
+import { getTerrainHeight } from './terrain.js';
+import { createWoodTexture } from './textures.js';
 
-export function makeTextSprite(text, bgColor = 'rgba(15,23,42,0.84)', textColor = '#fef3c7') {
+export function makeTextSprite(text, bgColor = 'rgba(15,23,42,0.82)', textColor = '#fef3c7') {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
+  canvas.width = 440;
+  canvas.height = 96;
   const ctx = canvas.getContext('2d');
 
   ctx.fillStyle = bgColor;
   ctx.beginPath();
-  ctx.roundRect(16, 18, 480, 92, 24);
+  ctx.roundRect(14, 14, 412, 68, 22);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 3;
   ctx.stroke();
 
   ctx.fillStyle = textColor;
-  ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+  ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 256, 65);
+  ctx.fillText(text, 220, 49);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0.95 });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(5.4, 1.35, 1);
+  sprite.scale.set(4.1, 0.9, 1);
   return sprite;
 }
 
@@ -41,8 +43,11 @@ export class SkyhearthHouse {
   constructor(scene, particles) {
     this.scene = scene;
     this.particles = particles;
+    this.woodTex = createWoodTexture();
+
+    this.baseY = getTerrainHeight(0, -2.5);
     this.root = new THREE.Group();
-    this.root.position.set(0, 0, -2.5);
+    this.root.position.set(0, this.baseY, -2.5);
     this.scene.add(this.root);
 
     this.stageGroups = [];
@@ -64,9 +69,11 @@ export class SkyhearthHouse {
     this._buildStage4WindmillRadar();
     this._buildStage5Balloons();
 
-    // Interactive Pads in Central Sanctuary
-    this.housePadPos = new THREE.Vector3(5.6, 0, 2.2);
-    this.workbenchPos = new THREE.Vector3(-5.6, 0, 2.2);
+    // Interactive Pads elevated cleanly on Sanctuary plateau
+    const hy = getTerrainHeight(5.8, 2.4);
+    const wy = getTerrainHeight(-5.8, 2.4);
+    this.housePadPos = new THREE.Vector3(5.8, hy, 2.4);
+    this.workbenchPos = new THREE.Vector3(-5.8, wy, 2.4);
 
     this.housePad = this._createPad(this.housePadPos, 0xfbbf24, '🏠 Upgrade Home');
     this.workbenchPad = this._createPad(this.workbenchPos, 0x38bdf8, '⚒️ Craft Tool');
@@ -78,31 +85,29 @@ export class SkyhearthHouse {
     const g = new THREE.Group();
     g.position.copy(pos);
 
-    const ringGeo = new THREE.CylinderGeometry(2.1, 2.3, 0.22, 24);
-    const ringMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.7,
-      flatShading: true,
-    });
-    const base = new THREE.Mesh(ringGeo, ringMat);
-    base.position.y = 0.11;
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.9, 2.1, 0.24, 20),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, flatShading: true })
+    );
+    base.position.y = 0.12;
     base.receiveShadow = true;
     g.add(base);
 
-    const glowGeo = new THREE.RingGeometry(1.45, 1.95, 28);
-    const glowMat = new THREE.MeshBasicMaterial({
-      color,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const glow = new THREE.Mesh(glowGeo, glowMat);
+    const glow = new THREE.Mesh(
+      new THREE.RingGeometry(1.35, 1.8, 28),
+      new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+      })
+    );
     glow.rotation.x = -Math.PI / 2;
-    glow.position.y = 0.24;
+    glow.position.y = 0.26;
     g.add(glow);
 
     const sprite = makeTextSprite(label);
-    sprite.position.set(0, 2.7, 0);
+    sprite.position.set(0, 2.4, 0);
     g.add(sprite);
 
     this.scene.add(g);
@@ -111,17 +116,25 @@ export class SkyhearthHouse {
 
   _buildWorkbenchProp() {
     const wb = new THREE.Group();
-    wb.position.set(this.workbenchPos.x - 1.9, 0, this.workbenchPos.z - 1.4);
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8, flatShading: true });
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.4 });
+    const x = this.workbenchPos.x - 1.8;
+    const z = this.workbenchPos.z - 1.3;
+    wb.position.set(x, getTerrainHeight(x, z), z);
 
-    const table = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 1.1), woodMat);
-    table.position.y = 0.45;
+    const woodMat = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      map: this.woodTex,
+      roughness: 0.8,
+      flatShading: true,
+    });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.35 });
+
+    const table = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.85, 1.05), woodMat);
+    table.position.y = 0.43;
     table.castShadow = true;
     wb.add(table);
 
-    const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.45, 0.45), ironMat);
-    anvil.position.set(0.3, 1.1, 0);
+    const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.42, 0.42), ironMat);
+    anvil.position.set(0.3, 1.05, 0);
     anvil.castShadow = true;
     wb.add(anvil);
 
@@ -130,11 +143,22 @@ export class SkyhearthHouse {
 
   _buildStage0Base() {
     const g = new THREE.Group();
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85, flatShading: true });
+    const deckMat = new THREE.MeshStandardMaterial({
+      color: 0xc26d27,
+      map: this.woodTex,
+      roughness: 0.82,
+      flatShading: true,
+    });
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9, flatShading: true });
 
-    const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.7, 0.4, 8), deckMat);
-    deck.position.y = 0.2;
+    // Stone foundation + warm wooden plank deck
+    const foundation = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.1, 0.55, 8), stoneMat);
+    foundation.position.y = 0.15;
+    foundation.receiveShadow = true;
+    g.add(foundation);
+
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.45, 0.28, 8), deckMat);
+    deck.position.y = 0.5;
     deck.receiveShadow = true;
     deck.castShadow = true;
     g.add(deck);
@@ -143,16 +167,16 @@ export class SkyhearthHouse {
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2;
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), stoneMat);
-      rock.position.set(Math.cos(a) * 0.75, 0.22, 5.2 + Math.sin(a) * 0.75);
+      rock.position.set(Math.cos(a) * 0.78, 0.22, 5.1 + Math.sin(a) * 0.78);
       g.add(rock);
     }
     const flameMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    this.campfireFlame = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.1, 6), flameMat);
-    this.campfireFlame.position.set(0, 0.65, 5.2);
+    this.campfireFlame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.05, 6), flameMat);
+    this.campfireFlame.position.set(0, 0.65, 5.1);
     g.add(this.campfireFlame);
 
-    const fireLight = new THREE.PointLight(0xfb923c, 2.2, 12);
-    fireLight.position.set(0, 1.4, 5.2);
+    const fireLight = new THREE.PointLight(0xfb923c, 2.5, 14);
+    fireLight.position.set(0, 1.5, 5.1);
     g.add(fireLight);
 
     this.root.add(g);
@@ -160,34 +184,49 @@ export class SkyhearthHouse {
 
   _buildStage1Cabin() {
     const g = new THREE.Group();
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.78, flatShading: true });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.7, flatShading: true });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      map: this.woodTex,
+      roughness: 0.78,
+      flatShading: true,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.68, flatShading: true });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
     const winMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     const doorMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.0, 4.4), wallMat);
-    body.position.y = 1.9;
+    body.position.y = 2.1;
     body.castShadow = true;
     body.receiveShadow = true;
     g.add(body);
 
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.3, 2.3, 4), roofMat);
+    // Corner timber beams
+    [-2.58, 2.58].forEach((bx) => {
+      [-2.18, 2.18].forEach((bz) => {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.05, 0.28), doorMat);
+        beam.position.set(bx, 2.1, bz);
+        g.add(beam);
+      });
+    });
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.45, 2.4, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
-    roof.position.y = 4.5;
+    roof.position.y = 4.7;
     roof.castShadow = true;
     g.add(roof);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.8, 0.2), doorMat);
-    door.position.set(0, 1.3, 2.22);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.85, 0.2), doorMat);
+    door.position.set(0, 1.55, 2.22);
     g.add(door);
 
-    const winL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.2), winMat);
-    winL.position.set(-1.55, 2.0, 2.22);
-    g.add(winL);
-
-    const winR = winL.clone();
-    winR.position.x = 1.55;
-    g.add(winR);
+    [-1.55, 1.55].forEach((wx) => {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.12, 0.16), trimMat);
+      frame.position.set(wx, 2.25, 2.2);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.22), winMat);
+      pane.position.set(wx, 2.25, 2.22);
+      g.add(frame, pane);
+    });
 
     g.visible = false;
     this.root.add(g);
@@ -200,22 +239,22 @@ export class SkyhearthHouse {
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.55, roughness: 0.35 });
     const glowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
 
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.4, 2.6), stoneMat);
-    wing.position.set(3.4, 1.5, -0.2);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.5, 2.6), stoneMat);
+    wing.position.set(3.4, 1.75, -0.2);
     wing.castShadow = true;
     g.add(wing);
 
-    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 3.8, 6), stoneMat);
-    chimney.position.set(3.5, 4.2, -0.5);
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 4.0, 6), stoneMat);
+    chimney.position.set(3.5, 4.4, -0.5);
     chimney.castShadow = true;
     g.add(chimney);
 
-    const brassBand = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 8), brassMat);
-    brassBand.position.set(3.5, 5.7, -0.5);
+    const brassBand = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.35, 8), brassMat);
+    brassBand.position.set(3.5, 5.9, -0.5);
     g.add(brassBand);
 
-    const furnaceGlow = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.2), glowMat);
-    furnaceGlow.position.set(3.4, 1.0, 1.12);
+    const furnaceGlow = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.22), glowMat);
+    furnaceGlow.position.set(3.4, 1.25, 1.12);
     g.add(furnaceGlow);
 
     g.visible = false;
@@ -225,39 +264,41 @@ export class SkyhearthHouse {
 
   _buildStage3UpperPorch() {
     const g = new THREE.Group();
-    const timberMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.8, flatShading: true });
+    const timberMat = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      map: this.woodTex,
+      roughness: 0.8,
+      flatShading: true,
+    });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.65, flatShading: true });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75, flatShading: true });
     const lanternMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
-    // Second story loft
     const loft = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.1, 3.4), timberMat);
-    loft.position.set(-0.4, 4.6, -0.2);
+    loft.position.set(-0.4, 4.8, -0.2);
     loft.castShadow = true;
     g.add(loft);
 
-    const upperRoof = new THREE.Mesh(new THREE.ConeGeometry(3.3, 1.8, 4), roofMat);
+    const upperRoof = new THREE.Mesh(new THREE.ConeGeometry(3.35, 1.85, 4), roofMat);
     upperRoof.rotation.y = Math.PI / 4;
-    upperRoof.position.set(-0.4, 6.5, -0.2);
+    upperRoof.position.set(-0.4, 6.7, -0.2);
     upperRoof.castShadow = true;
     g.add(upperRoof);
 
-    // Side garden balcony
     const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 3.6), timberMat);
-    balcony.position.set(-3.4, 3.1, 0.1);
+    balcony.position.set(-3.4, 3.3, 0.1);
     balcony.castShadow = true;
     g.add(balcony);
 
     for (let i = 0; i < 4; i++) {
       const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), leafMat);
-      bush.position.set(-3.5, 3.55, -1.1 + i * 0.75);
+      bush.position.set(-3.5, 3.75, -1.1 + i * 0.75);
       g.add(bush);
     }
 
-    // Hanging warm paper lanterns
     [-2.4, 2.4].forEach((lx) => {
       const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), lanternMat);
-      lantern.position.set(lx, 3.0, 2.6);
+      lantern.position.set(lx, 3.2, 2.6);
       g.add(lantern);
     });
 
@@ -272,11 +313,10 @@ export class SkyhearthHouse {
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.6, roughness: 0.3 });
 
-    // Sea-canvas Windmill on left
     const hub = new THREE.Group();
-    hub.position.set(-3.6, 5.2, 0.2);
+    hub.position.set(-3.6, 5.4, 0.2);
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.45, 2.2, 6), woodMat);
-    tower.position.set(-3.6, 4.2, 0.2);
+    tower.position.set(-3.6, 4.4, 0.2);
     g.add(tower);
 
     for (let i = 0; i < 4; i++) {
@@ -290,9 +330,8 @@ export class SkyhearthHouse {
     this.windmillBlades = hub;
     g.add(hub);
 
-    // Desert brass seismic radar dish on right
     const dishGroup = new THREE.Group();
-    dishGroup.position.set(2.4, 5.8, 0.8);
+    dishGroup.position.set(2.4, 6.0, 0.8);
     const dish = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.5, 10, 1, true), brassMat);
     dish.rotation.x = Math.PI / 3;
     dishGroup.add(dish);
@@ -311,9 +350,9 @@ export class SkyhearthHouse {
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.65, roughness: 0.3 });
 
     const offsets = [
-      { x: 0, y: 11.2, z: -0.2, r: 2.5 },
-      { x: -2.9, y: 9.8, z: -1.4, r: 1.7 },
-      { x: 2.9, y: 9.8, z: -1.4, r: 1.7 },
+      { x: 0, y: 11.4, z: -0.2, r: 2.5 },
+      { x: -2.9, y: 10.0, z: -1.4, r: 1.7 },
+      { x: 2.9, y: 10.0, z: -1.4, r: 1.7 },
     ];
 
     offsets.forEach((b, idx) => {
@@ -333,10 +372,9 @@ export class SkyhearthHouse {
       g.add(rope);
     });
 
-    // Twin lift propellers on sides
     [-4.3, 4.3].forEach((px) => {
       const prop = new THREE.Group();
-      prop.position.set(px, 2.2, 0);
+      prop.position.set(px, 2.4, 0);
       const blade1 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.35), brassMat);
       const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 2.2), brassMat);
       prop.add(blade1, blade2);
@@ -361,10 +399,10 @@ export class SkyhearthHouse {
         this.animatingStages.push({ grp, t: 0 });
         this.particles.burst({
           x: this.root.position.x,
-          y: 2.5 + s * 0.8,
+          y: this.baseY + 2.5 + s * 0.8,
           z: this.root.position.z,
           color: 0xfbbf24,
-          count: 24,
+          count: 26,
           speed: 6.5,
           up: 6,
           scale: 1.4,
@@ -380,10 +418,10 @@ export class SkyhearthHouse {
     const houseText = launched
       ? '☁️ LAUNCHED!'
       : nextHouse
-      ? `🏠 ${nextHouse.title} (${formatCost(nextHouse.cost)})`
+      ? `🏠 ${nextHouse.title} · ${formatCost(nextHouse.cost)}`
       : '🚀 STEP TO LAUNCH!';
     const toolText = nextTool
-      ? `⚒️ ${nextTool.name} (${formatCost(nextTool.cost)})`
+      ? `⚒️ ${nextTool.name} · ${formatCost(nextTool.cost)}`
       : '⚒️ MAX TOOL';
 
     this._replaceSprite(this.housePad, houseText);
@@ -395,7 +433,7 @@ export class SkyhearthHouse {
     pad.lastText = text;
     pad.group.remove(pad.sprite);
     pad.sprite = makeTextSprite(text);
-    pad.sprite.position.set(0, 2.7, 0);
+    pad.sprite.position.set(0, 2.4, 0);
     pad.group.add(pad.sprite);
   }
 
@@ -404,7 +442,20 @@ export class SkyhearthHouse {
     this.launchTime = 0;
   }
 
-  update(dt, time, currentStage) {
+  update(dt, time, currentStage, playerX, playerZ) {
+    // Proximity-fade pad labels so the sanctuary stays clean & uncluttered
+    [
+      { pad: this.housePad, pos: this.housePadPos },
+      { pad: this.workbenchPad, pos: this.workbenchPos },
+    ].forEach(({ pad, pos }) => {
+      const d = Math.hypot(playerX - pos.x, playerZ - pos.z);
+      const alpha = Math.max(0, Math.min(1, 1 - (d - 6.5) / 6.5));
+      pad.sprite.material.opacity = alpha;
+      pad.sprite.visible = alpha > 0.04;
+      const pulse = 1 + Math.sin(time * 3.5) * 0.05;
+      pad.glow.scale.set(pulse, pulse, 1);
+    });
+
     if (this.campfireFlame) {
       this.campfireFlame.scale.y = 0.85 + Math.sin(time * 14) * 0.22;
       this.campfireFlame.rotation.y = time * 3;
@@ -424,20 +475,18 @@ export class SkyhearthHouse {
       }
     }
 
-    // Chimney smoke once Smelter Wing (Stage 2) is built
     if (currentStage >= 2) {
       this.smokeTimer += dt;
       if (this.smokeTimer > 0.45) {
         this.smokeTimer = 0;
         this.particles.smokePuff(
           this.root.position.x + 3.5,
-          this.root.position.y + 6.2,
+          this.root.position.y + 6.4,
           this.root.position.z - 0.5
         );
       }
     }
 
-    // Squash & stretch pop-in animations
     for (let i = this.animatingStages.length - 1; i >= 0; i--) {
       const item = this.animatingStages[i];
       item.t = Math.min(1, item.t + dt * 2.4);
@@ -450,11 +499,10 @@ export class SkyhearthHouse {
       }
     }
 
-    // Sky-Lift Ascent!
     if (this.launching) {
       this.launchTime += dt;
       const lift = Math.pow(this.launchTime, 1.55) * 1.8;
-      this.root.position.y = lift;
+      this.root.position.y = this.baseY + lift;
       this.root.rotation.y = Math.sin(this.launchTime * 0.7) * 0.15;
     }
   }
